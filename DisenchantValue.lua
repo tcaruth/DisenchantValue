@@ -199,6 +199,36 @@ local function GetPrice(itemID)
 end
 ns.GetMaterialPrice = GetPrice
 
+-- Timestamp of Auctionator's last completed full scan (Summary/Browse or Replicate).
+local function ReadScanTime(t)
+	if type(t) ~= "table" then return nil end
+	local b = type(t.TimeOfLastBrowseScan) == "number" and t.TimeOfLastBrowseScan or 0
+	local r = type(t.TimeOfLastReplicateScan) == "number" and t.TimeOfLastReplicateScan or 0
+	local best = math.max(b, r)
+	return best > 0 and best or nil
+end
+
+function ns.GetLastFullScanTime()
+	local a = ReadScanTime(Auctionator and Auctionator.SavedState) or 0
+	local b = ReadScanTime(_G.AUCTIONATOR_SAVEDVARS) or 0
+	local best = math.max(a, b)
+	return best > 0 and best or nil
+end
+
+function ns.FormatPriceAge(scanTime, now)
+	if type(scanTime) ~= "number" or scanTime <= 0 then
+		return "Prices: no scan"
+	end
+	now = now or time()
+	local age = math.max(0, now - scanTime)
+	if age < 60 then return "Prices: <1m old" end
+	local minutes = math.floor(age / 60)
+	if minutes < 60 then return ("Prices: %dm old"):format(minutes) end
+	local hours = math.floor(minutes / 60)
+	if hours < 24 then return ("Prices: %dh old"):format(hours) end
+	return ("Prices: %dd old"):format(math.floor(hours / 24))
+end
+
 ---------------------------------------------------------------------------
 -- Value computation
 ---------------------------------------------------------------------------

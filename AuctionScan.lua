@@ -1941,6 +1941,11 @@ local function CreatePanel()
 	noBuyLabel:SetText("No auto buy")
 	panel.noAutoBuy = noBuy
 
+	local priceAge = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+	priceAge:SetPoint("LEFT", noBuyLabel, "RIGHT", 16, 0)
+	priceAge:SetJustifyH("LEFT")
+	panel.priceAge = priceAge
+
 	local resetBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 	resetBtn:SetSize(96, 22)
 	resetBtn:SetPoint("TOPRIGHT", -10, toolbarY)
@@ -2014,6 +2019,7 @@ local function CreatePanel()
 			Rebuild()
 		end
 		UpdateTab()
+		if ns.UpdateAuctionPriceAge then ns.UpdateAuctionPriceAge() end
 	end)
 	panel:SetScript("OnHide", function()
 		if scanning then StopScan() end
@@ -2022,6 +2028,17 @@ local function CreatePanel()
 
 	panel:UpdateButtons()
 	panel:UpdateFilters()
+	if ns.UpdateAuctionPriceAge then ns.UpdateAuctionPriceAge() end
+
+	local ageClock = CreateFrame("Frame", nil, panel)
+	ageClock:SetScript("OnUpdate", function(self, elapsed)
+		self._elapsed = (self._elapsed or 0) + (elapsed or 0)
+		if self._elapsed < 15 then return end
+		self._elapsed = 0
+		if panel:IsShown() and ns.UpdateAuctionPriceAge then
+			ns.UpdateAuctionPriceAge()
+		end
+	end)
 
 	if useLibAHTab and not LibAHTab:DoesIDExist(AH_TAB_ID) then
 		LibAHTab:CreateTab(AH_TAB_ID, panel, "Disenchant", "Disenchant Deals")
@@ -2095,10 +2112,23 @@ function ns.ShowAuctionPanel()
 	end
 end
 
+function ns.UpdateAuctionPriceAge()
+	if not (panel and panel.priceAge and ns.FormatPriceAge) then return end
+	local scanTime = ns.GetLastFullScanTime and ns.GetLastFullScanTime()
+	panel.priceAge:SetText(ns.FormatPriceAge(scanTime))
+	local age = scanTime and (time() - scanTime) or nil
+	if not age or age >= 2 * 3600 then
+		panel.priceAge:SetTextColor(0.7, 0.7, 0.7)
+	else
+		panel.priceAge:SetTextColor(1, 1, 1)
+	end
+end
+
 -- Re-price everything (e.g. after new Auctionator prices).
 function ns.RefreshAuctionValues()
 	for _, r in ipairs(results) do Evaluate(r) end
 	Rebuild()
+	ns.UpdateAuctionPriceAge()
 end
 
 function ns.AuctionSlash(msg)

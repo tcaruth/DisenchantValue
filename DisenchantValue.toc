@@ -2,7 +2,7 @@
 ## Title: Disenchant Value
 ## Notes: Adds the average disenchant value (priced from Auctionator data) to item tooltips, with a one-button disenchanter and an auction house deals panel.
 ## Author: Siz & tcaruth
-## Version: 1.2.0
+## Version: 1.3.0
 ## OptionalDeps: Auctionator
 ## SavedVariables: DisenchantValueDB
 ## Github: https://github.com/tcaruth/DisenchantValue

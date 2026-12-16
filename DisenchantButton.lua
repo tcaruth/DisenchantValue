@@ -239,7 +239,17 @@ local function Refresh()
 
 	local items, skipped = Scan()
 	count, skippedCount = #items, #skipped
-	current = items[1]
+	-- Scan skips locked items, so mid-cast the list can look empty or start with
+	-- a different item. Keep the current target while that slot is still the
+	-- same locked item so we don't jump early mid-cast.
+	local keepLocked = false
+	if current then
+		local info = C_Container.GetContainerItemInfo(current.bag, current.slot)
+		keepLocked = info and info.hyperlink == current.link and info.isLocked
+	end
+	if not keepLocked then
+		current = items[1]
+	end
 	if current then
 		button:SetAttribute("macrotext1", ("/cast %s\n/use %d %d"):format(name, current.bag, current.slot))
 	else
@@ -260,10 +270,18 @@ ns.EnsureMacro = EnsureMacro
 
 local queued = false
 local function QueueRefresh()
+	if InCombatLockdown() then
+		needsRefresh = true
+		return
+	end
 	if queued then return end
 	queued = true
 	C_Timer.After(0.2, function()
 		queued = false
+		if InCombatLockdown() then
+			needsRefresh = true
+			return
+		end
 		Refresh()
 	end)
 end
@@ -583,8 +601,8 @@ events:SetScript("OnEvent", function(_, event, unit, _, spellID)
 		button:Hide()
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		watcher:Show()
-		if needsRefresh then QueueRefresh() end
 		UpdatePosition(true)
+		QueueRefresh()
 	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
 		-- Only disenchants matter here; bag changes are covered by BAG_UPDATE_DELAYED.
 		if unit == "player" and spellID == DISENCHANT_SPELL_ID then QueueRefresh() end
