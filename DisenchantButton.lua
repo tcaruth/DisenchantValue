@@ -27,9 +27,12 @@ local ADDON, ns = ...
 
 local DISENCHANT_SPELL_ID = 13262
 local CALLER_ID = "DisenchantValue"
+local MACRO_NAME = "DV Disenchant"
+local MACRO_ICON = "INV_Misc_QuestionMark"
 local ITEMCLASS_WEAPON = (Enum and Enum.ItemClass and Enum.ItemClass.Weapon) or 2
 local ITEMCLASS_ARMOR = (Enum and Enum.ItemClass and Enum.ItemClass.Armor) or 4
 local QUALITY_UNCOMMON = (Enum and Enum.ItemQuality and Enum.ItemQuality.Good) or 2
+local QUALITY_RARE = (Enum and Enum.ItemQuality and Enum.ItemQuality.Rare) or 3
 local LAST_BAG = NUM_BAG_SLOTS or 4
 
 _G["BINDING_HEADER_DISENCHANTVALUE"] = "Disenchant Value"
@@ -92,13 +95,16 @@ local function SkipReason(link, itemID)
 	end
 end
 
--- Returns list of { bag, slot, link } to disenchant and list of { link, reason } skipped.
+-- Returns list of { bag, slot, link, itemID } to disenchant and list of { link, itemID, reason } skipped.
 local function Scan()
+	local d = DB()
+	local maxQuality = (d and d.disenchantRare) and QUALITY_RARE or QUALITY_UNCOMMON
 	local items, skipped = {}, {}
 	for bag = 0, LAST_BAG do
 		for slot = 1, C_Container.GetContainerNumSlots(bag) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
-			if info and info.quality == QUALITY_UNCOMMON and info.hyperlink and not info.isLocked then
+			if info and info.quality and info.quality >= QUALITY_UNCOMMON and info.quality <= maxQuality
+				and info.hyperlink and not info.isLocked then
 				local _, _, _, equipLoc, _, classID = C_Item.GetItemInfoInstant(info.hyperlink)
 				-- Trinkets are left out entirely: never disenchanted, never listed as skipped.
 				if (classID == ITEMCLASS_WEAPON or classID == ITEMCLASS_ARMOR)
@@ -106,9 +112,9 @@ local function Scan()
 					and not (ns.CannotDisenchant and ns.CannotDisenchant(info.itemID)) then
 					local reason = SkipReason(info.hyperlink, info.itemID)
 					if reason then
-						skipped[#skipped + 1] = { link = info.hyperlink, reason = reason }
+						skipped[#skipped + 1] = { link = info.hyperlink, itemID = info.itemID, reason = reason }
 					else
-						items[#items + 1] = { bag = bag, slot = slot, link = info.hyperlink }
+						items[#items + 1] = { bag = bag, slot = slot, link = info.hyperlink, itemID = info.itemID }
 					end
 				end
 			end
@@ -116,6 +122,7 @@ local function Scan()
 	end
 	return items, skipped
 end
+ns.ScanDisenchantable = Scan
 
 ---------------------------------------------------------------------------
 -- The button
@@ -162,6 +169,55 @@ local dragged = false -- set while Alt-dragging: the click that ends a drag must
 local needsRefresh = false
 local UpdatePosition -- defined in "Following the bags"
 
+local function MacroBody()
+	local name = SpellName() or "Disenchant"
+	if current then
+		return ("#showtooltip %d %d\n/cast %s\n/use %d %d"):format(current.bag, current.slot, name, current.bag, current.slot)
+	end
+	return ("#showtooltip %s"):format(name)
+end
+
+local function UpsertMacro(macroName, body, createIfMissing, warnIfFull)
+	if InCombatLockdown() then return nil end
+	if not (GetMacroIndexByName and CreateMacro and EditMacro) then return nil end
+	local idx = GetMacroIndexByName(macroName)
+	if idx and idx > 0 then
+		if not GetMacroBody or GetMacroBody(idx) ~= body then
+			EditMacro(idx, macroName, MACRO_ICON, body)
+		end
+		return idx
+	end
+	if not createIfMissing then return nil end
+	local numGlobal, numChar = GetNumMacros()
+	local maxGlobal = MAX_ACCOUNT_MACROS or 120
+	local maxChar = MAX_CHARACTER_MACROS or 18
+	local perChar
+	if numGlobal < maxGlobal then
+		perChar = false
+	elseif numChar < maxChar then
+		perChar = true
+	else
+		if warnIfFull then
+			Print("no free macro slots available (delete an unused macro and try /dv macro again)")
+		end
+		return nil
+	end
+	return CreateMacro(macroName, MACRO_ICON, body, perChar)
+end
+
+-- Creates or updates "DV Disenchant". If pickup is true, puts it on the cursor.
+local function EnsureMacro(pickup, createIfMissing)
+	if InCombatLockdown() then
+		if pickup then Print("cannot create or edit macros in combat") end
+		return
+	end
+	local idx = UpsertMacro(MACRO_NAME, MacroBody(), createIfMissing, pickup and true or false)
+	if pickup and idx and idx > 0 then
+		if PickupMacro then PickupMacro(idx) end
+		Print(("macro %q ready — drop it onto an action bar (or find it in /macro)."):format(MACRO_NAME))
+	end
+end
+
 local function Refresh()
 	local d = DB()
 	if not d or not d.ignore then return end
@@ -169,9 +225,12 @@ local function Refresh()
 	needsRefresh = false
 
 	local name = SpellName()
-	if d.showButton == false or not name or not KnowsDisenchant() then
+	if not name or not KnowsDisenchant() then
 		available = false
+		current, count, skippedCount = nil, 0, 0
+		button:SetAttribute("macrotext1", "")
 		button:Hide()
+		UpsertMacro(MACRO_NAME, MacroBody(), false, false)
 		return
 	end
 
@@ -184,9 +243,17 @@ local function Refresh()
 		button:SetAttribute("macrotext1", "")
 	end
 	button:SetText(("Disenchant (%d)"):format(count))
-	available = true
-	if UpdatePosition then UpdatePosition(true) end
+	UpsertMacro(MACRO_NAME, MacroBody(), false, false)
+
+	available = (d.showButton == true)
+	if available then
+		if UpdatePosition then UpdatePosition(true) end
+	else
+		button:Hide()
+	end
 end
+ns.RefreshButton = Refresh
+ns.EnsureMacro = EnsureMacro
 
 local queued = false
 local function QueueRefresh()
@@ -488,15 +555,20 @@ events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 events:RegisterEvent("CVAR_UPDATE")
 events:SetScript("OnEvent", function(_, event, unit, _, spellID)
 	if event == "CVAR_UPDATE" then
-		if not InCombatLockdown() then RegisterClicks() end
+		if not InCombatLockdown() then
+			RegisterClicks()
+			EnsureMacro(false, false)
+		end
 	elseif event == "PLAYER_LOGIN" then
 		local d = DB()
 		if not d then return end
 		d.ignore = d.ignore or {}
 		if d.ahCheck == nil then d.ahCheck = true end
+		if d.showButton == nil then d.showButton = false end
 		watcher:Show()
 		HookBagWindows()
 		QueueRefresh()
+		if KnowsDisenchant() then EnsureMacro(false, true) end
 	elseif event == "PLAYER_REGEN_DISABLED" then
 		-- Still allowed here, just before the combat lockdown starts.
 		watcher:Hide()
@@ -534,8 +606,14 @@ function ns.ButtonSlash(msg)
 	if not d or not d.ignore then return false end
 
 	if cmd == "button" then
-		d.showButton = (d.showButton == false)
-		Print("disenchant button " .. (d.showButton and "shown" or "hidden"))
+		d.showButton = not (d.showButton == true)
+		Print("disenchant bag button " .. (d.showButton and "shown" or "hidden"))
+		Refresh()
+	elseif cmd == "macro" then
+		EnsureMacro(true, true)
+	elseif cmd == "rare" then
+		d.disenchantRare = not (d.disenchantRare == true)
+		Print("disenchanting rare (blue) items " .. (d.disenchantRare and "enabled" or "disabled"))
 		Refresh()
 	elseif cmd == "ignore" or cmd == "unignore" then
 		local id = ItemIDFrom(rest)
@@ -587,7 +665,7 @@ function ns.ButtonSlash(msg)
 		Print(("available: %s, in combat: %s, dragging: %s, watcher shown: %s, ticks: %d"):format(
 			tostring(available), tostring(InCombatLockdown()), tostring(dragged), tostring(watcher:IsShown()), ticks))
 		Print(("spell name: %s, knows Disenchant: %s, button setting: %s, IsPlayerSpell: %s"):format(
-			tostring(SpellName()), tostring(KnowsDisenchant()), d.showButton == false and "hidden" or "shown",
+			tostring(SpellName()), tostring(KnowsDisenchant()), d.showButton == true and "shown" or "hidden",
 			tostring(IsPlayerSpell and IsPlayerSpell(DISENCHANT_SPELL_ID))))
 	elseif cmd == "list" then
 		local items, skipped = Scan()

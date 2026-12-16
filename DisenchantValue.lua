@@ -81,13 +81,24 @@ local SMALL_RADIANT, LARGE_RADIANT = 11177, 11178
 local SMALL_BRILLIANT, LARGE_BRILLIANT = 14343, 14344
 local NEXUS_CRYSTAL = 20725
 
--- Every material the tables can give (used by /dv debug).
+-- Every material the tables can give (used by /dv debug and AuctionScan price-change check).
 local ERA_MATERIALS = {
 	STRANGE_DUST, SOUL_DUST, VISION_DUST, DREAM_DUST, ILLUSION_DUST,
 	LESSER_MAGIC, GREATER_MAGIC, LESSER_ASTRAL, GREATER_ASTRAL, LESSER_MYSTIC, GREATER_MYSTIC,
 	LESSER_NETHER, GREATER_NETHER, LESSER_ETERNAL, GREATER_ETERNAL,
 	SMALL_GLIMMERING, LARGE_GLIMMERING, SMALL_GLOWING, LARGE_GLOWING,
 	SMALL_RADIANT, LARGE_RADIANT, SMALL_BRILLIANT, LARGE_BRILLIANT, NEXUS_CRYSTAL,
+}
+ns.ERA_MATERIALS = ERA_MATERIALS
+
+-- Lesser <-> Greater essence conversion pairs (3 Lesser <-> 1 Greater).
+-- brackets lists the indices into ns.DISENCHANT_BRACKETS where this tier drops.
+ns.ESSENCE_PAIRS = {
+	{ lesser = LESSER_MAGIC,   greater = GREATER_MAGIC,   brackets = { 1, 2 } },
+	{ lesser = LESSER_ASTRAL,  greater = GREATER_ASTRAL,  brackets = { 3, 4 } },
+	{ lesser = LESSER_MYSTIC,  greater = GREATER_MYSTIC,  brackets = { 5, 6 } },
+	{ lesser = LESSER_NETHER,  greater = GREATER_NETHER,  brackets = { 7, 8 } },
+	{ lesser = LESSER_ETERNAL, greater = GREATER_ETERNAL, brackets = { 9, 10, 11 } },
 }
 
 -- Uncommon: armor gives mostly dust, weapons mostly essence (the dust and
@@ -183,6 +194,7 @@ local function GetPrice(itemID)
 	local entry = db.prices[key]
 	if entry and entry.m and entry.m > 0 then return entry.m end
 end
+ns.GetMaterialPrice = GetPrice
 
 ---------------------------------------------------------------------------
 -- Value computation
@@ -236,21 +248,83 @@ function ns.GetEraValue(link)
 	if not classID then return end
 	local rows = ERA[classID] and ERA[classID][quality]
 	if not rows then return end
+	local minChance = (db and db.minProcChance) or 0
 	for _, row in ipairs(rows) do
 		if ilvl >= row[1] and ilvl <= row[2] then
-			local total, partial = 0, false
+			local total, weight, partial = 0, 0, false
 			for i = 3, #row do
 				local chance, minQty, maxQty, itemID = unpack(row[i])
-				local price = GetPrice(itemID)
-				if price then
-					total = total + (chance / 100) * ((minQty + maxQty) / 2) * price
-				else
-					partial = true
+				if chance >= minChance then
+					weight = weight + chance
+					local price = GetPrice(itemID)
+					if price then
+						total = total + chance * ((minQty + maxQty) / 2) * price
+					else
+						partial = true
+					end
 				end
 			end
-			return math.floor(total), partial
+			if weight <= 0 then return 0, partial end
+			local denom = minChance > 0 and weight or 100
+			return math.floor(total / denom), partial
 		end
 	end
+end
+
+-- Detailed breakdown of possible disenchant outcomes for tooltip display.
+function ns.GetEraBreakdown(link)
+	local classID, quality, _, ilvl = Classify(link)
+	if not classID then return end
+	local rows = ERA[classID] and ERA[classID][quality]
+	if not rows then return end
+	local minChance = (db and db.minProcChance) or 0
+	for _, row in ipairs(rows) do
+		if ilvl >= row[1] and ilvl <= row[2] then
+			local out = {}
+			for i = 3, #row do
+				local chance, minQty, maxQty, itemID = unpack(row[i])
+				out[#out + 1] = {
+					chance = chance,
+					minQty = minQty,
+					maxQty = maxQty,
+					itemID = itemID,
+					price = GetPrice(itemID),
+					ignored = chance < minChance,
+				}
+			end
+			return out
+		end
+	end
+end
+
+-- Set of material itemIDs that an item of (classID, quality, ilvl) can disenchant into.
+local matCache = {}
+function ns.ClearMaterialCache()
+	wipe(matCache)
+end
+
+function ns.GetDisenchantMaterials(classID, quality, ilvl)
+	if not (classID and quality and ilvl) then return nil end
+	local minChance = (db and db.minProcChance) or 0
+	local k = classID .. ":" .. quality .. ":" .. ilvl
+	local cached = matCache[k]
+	if cached ~= nil then return cached or nil end
+	local rows = ERA[classID] and ERA[classID][quality]
+	if rows then
+		for _, row in ipairs(rows) do
+			if ilvl >= row[1] and ilvl <= row[2] then
+				local set = {}
+				for i = 3, #row do
+					local chance, _, _, itemID = unpack(row[i])
+					if itemID and chance >= minChance then set[itemID] = true end
+				end
+				matCache[k] = set
+				return set
+			end
+		end
+	end
+	matCache[k] = false
+	return nil
 end
 
 -- Expected disenchant value in copper: the average worth of what the item
@@ -314,14 +388,42 @@ local function FormatMoney(value, approx, partial)
 	return WHITE_FONT_COLOR:WrapTextInColorCode(text)
 end
 
+local function FormatChance(chance)
+	if chance == math.floor(chance) then return ("%d%%"):format(chance) end
+	return ("%.1f%%"):format(chance)
+end
+
 local function AddTooltipLine(tooltip, link)
-	if not db or not link then return end
+	if not db or not link or db.showTooltip == false then return end
 
 	-- The same value as the auction house scanner's "DE value" column.
 	local value, partial = ns.GetEraValue(link)
 	if not value then return end -- not a disenchantable item (uncommon/rare/epic weapon or armor)
 
-	tooltip:AddDoubleLine("Disenchant value:", FormatMoney(value, false, partial))
+	tooltip:AddDoubleLine("Disenchant Value (DV)", FormatMoney(value, false, partial))
+
+	if not IsShiftKeyDown() then return end
+	local breakdown = ns.GetEraBreakdown(link)
+	if not breakdown then return end
+	for _, e in ipairs(breakdown) do
+		local name = C_Item.GetItemInfo(e.itemID)
+		if not name and C_Item.RequestLoadItemDataByID then
+			C_Item.RequestLoadItemDataByID(e.itemID)
+		end
+		local qty = e.minQty == e.maxQty and (e.minQty .. "x") or (e.minQty .. "-" .. e.maxQty .. "x")
+		local left = ("  %s %s %s%s"):format(
+			FormatChance(e.chance),
+			qty,
+			name or ("Item " .. e.itemID),
+			e.ignored and " (ignored)" or ""
+		)
+		local right = e.price and (CoinString(e.price) .. " ea") or "?"
+		if e.ignored then
+			tooltip:AddDoubleLine(left, right, 0.55, 0.55, 0.55, 0.55, 0.55, 0.55)
+		else
+			tooltip:AddDoubleLine(left, right, 0.85, 0.85, 0.85, 1, 1, 1)
+		end
+	end
 end
 
 local function OnTooltipItem(tooltip, data)
@@ -482,12 +584,14 @@ SlashCmdList["DISENCHANTVALUE"] = function(msg)
 			casts = casts + rec.n
 		end
 		Print(("%d disenchants recorded in %d buckets"):format(casts, buckets))
+	elseif cmd == "options" or cmd == "config" or cmd == "settings" then
+		if ns.OpenSettings then ns.OpenSettings() end
 	elseif ns.ButtonSlash and ns.ButtonSlash(msg) then
-		-- handled by the disenchant button (button, list, ignore, unignore, ahcheck)
+		-- handled by the disenchant button (button, macro, rare, list, ignore, unignore, ahcheck)
 	elseif ns.AuctionSlash and ns.AuctionSlash(msg) then
 		-- handled by the auction house scanner (ah)
 	else
-		Print("/dv stats | /dv reset | /dv ah")
-		Print("/dv button | /dv list | /dv ignore [link] | /dv unignore [link] | /dv ahcheck on|off | /dv attach on|off | /dv status")
+		Print("/dv options | /dv stats | /dv reset | /dv ah")
+		Print("/dv macro | /dv rare | /dv button | /dv list | /dv ignore [link] | /dv unignore [link] | /dv ahcheck on|off | /dv attach on|off | /dv status")
 	end
 end

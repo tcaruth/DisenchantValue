@@ -1,13 +1,15 @@
 ## Interface: 16001
 ## Title: Disenchant Value
 ## Notes: Adds the average disenchant value (priced from Auctionator data) to item tooltips, with a one-button disenchanter and an auction house deals panel.
-## Author: Siz
-## Version: @project-version@
-## X-Curse-Project-ID: 1709282
+## Author: Siz & tcaruth
+## Version: 1.2.0
 ## OptionalDeps: Auctionator
 ## SavedVariables: DisenchantValueDB
+## Github: https://github.com/tcaruth/DisenchantValue
+## Original: https://github.com/Coldensjo/SizDisenchantValue
 
 DisenchantValue.lua
 DisenchantButton.lua
+Settings.lua
 AuctionScan.xml
 AuctionScan.lua
