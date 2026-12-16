@@ -1,24 +1,31 @@
 --[[
 Auction house scanner
 ---------------------
-A "Disenchant Deals" panel next to the auction house window. It searches the
-auction house for uncommon, rare and epic weapons and armor, prices each item
-by its expected disenchant value and shows them in a sortable list.
+A "Disenchant Deals" tab inside the auction house window (via LibAHTab-1-0,
+with a movable detached-window fallback if LibAHTab-1-0 is not loaded). Lists
+uncommon, rare and epic weapons/armor and Lesser <-> Greater essence
+conversions, priced by expected disenchant/conversion value in a sortable list.
 
-	* The "Disenchant" tab under the auction house shows or hides the panel.
-	* Scan: one browse search for all weapons and armor (uncommon or better).
-		The auction house groups the results per item, with the lowest buyout.
-	* Click a column header to sort by it; click it again to reverse the order.
-	* Bracket buttons filter by disenchant item level bracket (none ticked shows all).
-	* Click a row to buy the cheapest one at once, with no prompt (quick buy).
-		The row then shows the next cheapest; a price rise must be confirmed.
-		The "No auto buy" box turns this off: a click then opens the buy view instead.
-	* Right-click a row to open that item in the auction house's own buy view.
+	* Auctionator full-scan cache: captures Auctionator Summary (browse) and
+		Replicate full scans via Auctionator.EventBus (plus our own unfiltered
+		scans) and reuses them for 15 minutes across AH reopens and /reload.
+		Loads in per-frame chunks with lazy name resolution and O(1) itemID lookup.
+	* Filter sidebar: filter by Category (All, Weapons, Armor, Essence
+		Conversions), Min profit / Max price (WoW money notation like "1g 25s 30c"
+		or bare gold), Quality (Green/Blue/Epic), and Material Produced.
+	* Scan: sends a server-side browse query scoped to the active Category,
+		Quality and Material filters (or a fast "Essence" query in Essence mode).
+	* Quick buy: click a gear row to buy the cheapest auction after live price
+		verification (price rises turn the row orange and require confirmation).
+		"No auto buy" turns this off so clicks search in Auctionator instead.
+	* Right-click a gear row (or click an essence conversion row) to search in
+		Auctionator's Shopping tab: gear rows search the item plus all of its
+		possible disenchant materials; essence rows search both Lesser & Greater.
 	* Shift-click a row to link the item in chat.
 
 Uses the modern auction house API (C_AuctionHouse).
 
-Slash commands: /dv ah (turn the panel on or off)
+Slash commands: /dv ah (select the Disenchant tab, or toggle fallback window)
 ]]
 
 local _, ns = ...

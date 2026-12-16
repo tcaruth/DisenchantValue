@@ -1,26 +1,29 @@
 --[[
-Disenchant button
------------------
-A small button that disenchants the next uncommon (green) weapon or armor piece
-in your bags each time you press it. WoW only allows one spell cast per click
-or key press, so it works through the items one press at a time.
+Disenchant macro & button
+-------------------------
+Maintains an auto-updating "DV Disenchant" macro (and optional floating bag
+button) that disenchants the next eligible weapon or armor piece in your bags
+one press at a time.
 
-	* The button sits under your backpack window and only shows while it is
-		open; this works with Blizzard's bags and bag addons (Bagnon,
-		Baganator, AdiBags, ArkInventory, ElvUI). Alt-drag it to move it: drop
-		it on any window to attach it there, or anywhere on the screen. It still
-		only shows while the bags are open. /dv attach puts it back under the bags.
-		It hides in combat and comes back when combat ends.
-	* Bind a key: Game Menu > Options > Keybindings > AddOns > Disenchant Value.
-	* Trinkets are never disenchanted.
-	* Items skipped: ignored items (/dv ignore [item link]) and, with the auction
-		house check on, items whose auction price is higher than their expected
-		disenchant value.
+	* "DV Disenchant" macro (/dv macro, also auto-created on login): updates its
+		body to `#showtooltip <bag> <slot>` + `/cast Disenchant` + `/use <bag> <slot>`
+		so hovering shows the exact icon and full tooltip of the next item to be
+		disenchanted, and clicking disenchants it directly without needing a visible
+		bag button.
+	* Floating bag button (hidden by default; enable in /dv options or /dv button):
+		sits under your backpack window while open (works with Blizzard bags and
+		Bagnon, Baganator, AdiBags, ArkInventory, ElvUI). Alt-drag to move; /dv attach
+		puts it back under the bags. Hides in combat.
+	* Disenchants uncommon (green) weapons and armor by default; rare (blue) items
+		can be enabled in /dv options or with /dv rare. Trinkets are never touched.
+	* Items skipped: ignored items (/dv options or /dv ignore [link]) and, with
+		the auction house check on, items whose auction price is higher than their
+		expected disenchant value.
 	* Turn on auto loot (/console autoLootDefault 1) so results are picked up
 		without clicking the loot window.
 
-Slash commands: /dv button, /dv list, /dv ignore [link], /dv unignore [link],
-/dv ahcheck on|off, /dv attach [off]
+Slash commands: /dv macro, /dv rare, /dv button, /dv list, /dv ignore [link],
+/dv unignore [link], /dv ahcheck on|off, /dv attach [off], /dv status
 ]]
 
 local ADDON, ns = ...

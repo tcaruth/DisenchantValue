@@ -1,17 +1,20 @@
 --[[
 DisenchantValue
 ---------------
-Adds a tooltip line with the expected disenchant value of uncommon, rare and
-epic weapons/armor of any item level.
+Adds a "Disenchant Value (DV)" tooltip line with the expected disenchant value
+of uncommon, rare and epic weapons/armor of any item level.
 
 How it works
-	* WoW has no API for disenchant loot tables, so this addon LEARNS them: every
-		time you disenchant an item it records what dropped, bucketed by
-		item class / quality / item level bracket.
-	* Expected value = sum(average quantity dropped * Auctionator price of the material).
-		Prices are read live from Auctionator, so the value follows your latest scans.
-	* If the exact bucket has no samples yet, the nearest bucket (same class and
-		quality, within two brackets) is used and the value is shown with "~".
+	* Expected value = sum(chance * average quantity * Auctionator price) from
+		the Classic/Era disenchant tables, read live from Auctionator.
+	* Hold Shift on an item tooltip to expand the full material breakdown with
+		inline unit prices; procs below the configurable "Ignore procs under (%)"
+		threshold are excluded from the total (remaining chances renormalized to
+		100%) and shown dimmed as "(ignored)".
+	* Tooltip display can be toggled in /dv options (DisenchantValueDB.showTooltip).
+	* Exports helpers on the addon namespace (ERA_MATERIALS, ESSENCE_PAIRS,
+		GetMaterialPrice, GetEraBreakdown, GetDisenchantMaterials) for the
+		AuctionScan deals tab and Settings panel.
 ]]
 
 local ADDON, ns = ...
